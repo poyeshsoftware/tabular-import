@@ -1,0 +1,41 @@
+# Tabular Import for PHP
+
+Read supplier files, survey exports or mailing lists one logical record at a time. PHP 8.1+, no runtime dependencies.
+
+Install with `composer require poyeshsoftware/tabular-import:^0.1`. To try a checkout directly, require `records.php` instead of the Composer autoloader.
+
+```php
+require 'vendor/autoload.php';
+use function PoyeshSoftware\TabularImport\records;
+
+$input = fopen('inventory.csv', 'rb');
+$reject = function (int $number, string $why) {
+    fprintf(STDERR, "Record %d: %s\n", $number, $why);
+};
+
+try {
+    foreach (records($input, ['sku', 'stock'], ',', $reject) as $number => $row) {
+        echo $row['sku'], " → ", $row['stock'], PHP_EOL;
+    }
+} finally {
+    fclose($input);
+}
+```
+
+Try this as inventory.csv.
+
+```csv
+sku,stock,name
+001,12,"Tea, green"
+002,,Coffee
+003,0,Mint
+```
+
+Records 2 and 4 pass. Record 3 is rejected because stock is blank. Zero is valid. Without the callback, a rejected row throws UnexpectedValueException. If you need all-or-nothing imports, validate first or use a transaction.
+
+- Provide a seekable file or php://temp stream at the header. You own the stream. UTF-8 BOMs are accepted.
+- Use comma, semicolon, pipe or a tab. Headers are trimmed, case-sensitive, unique and nonempty. Integer keys are rejected to avoid PHP array coercion.
+- Values stay strings. Whitespace-only required fields are rejected. Blank records are skipped but still count toward record numbers. Quoted newlines stay inside a record.
+- Missing required columns always stop the import. PHP fgetcsv handles quoting, including its tolerance for malformed quotes. This checks structure and required values, not business types or full CSV syntax.
+
+Run `php test.php` for the self-contained checks. MIT licensed.
