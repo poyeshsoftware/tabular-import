@@ -39,3 +39,16 @@ Records 2 and 4 pass. Record 3 is rejected because stock is blank. Zero is valid
 - Missing required columns always stop the import. PHP fgetcsv handles quoting, including its tolerance for malformed quotes. This checks structure and required values, not business types or full CSV syntax.
 
 Run `php test.php` for the self-contained checks. MIT licensed.
+
+## Example · validate a club archive
+
+A [chess](https://boardgammon.com/chess/) club might maintain one row per game. Try this semicolon export. This is a sample file format you can keep by hand.
+
+```csv
+round;white;black;result
+1;Rae;Lou;1-0
+2;Lou;Rae;
+3;Rae;Lou;1/2-1/2
+```
+
+With the rejection handler above, use `records($input, ['round', 'white', 'black', 'result'], ';', $reject)`. The importer skips the unfinished second game and reports record 3. Check the result vocabulary separately if your system only accepts specific scores.
