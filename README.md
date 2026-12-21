@@ -2,7 +2,7 @@
 
 Read supplier files, survey exports or mailing lists one logical record at a time. PHP 8.1+, no runtime dependencies.
 
-Install with `composer require poyeshsoftware/tabular-import:^0.1`. To try a checkout directly, require `records.php` instead of the Composer autoloader.
+Install with `composer require poyeshsoftware/tabular-import:^0.2`. To try a checkout directly, require `records.php` instead of the Composer autoloader.
 
 ```php
 require 'vendor/autoload.php';
@@ -52,3 +52,53 @@ round;white;black;result
 ```
 
 With the rejection handler above, use `records($input, ['round', 'white', 'black', 'result'], ';', $reject)`. The importer skips the unfinished second game and reports record 3. Check the result vocabulary separately if your system only accepts specific scores.
+
+## Handle changing supplier headers
+
+A vendor might rename a column or add internal notes to its export. Rename columns once, validate against the resulting names, and keep only the fields your application needs. In this example a negative count is a data issue, while a count of zero is valid.
+
+```php
+use function PoyeshSoftware\TabularImport\records;
+
+$input = fopen('php://temp', 'w+');
+fwrite($input, "Item;units;cost\n001;0;90\n002;-1;60\n");
+rewind($input);
+$issues = [];
+
+$rows = records(
+    $input,
+    required: ['sku', 'units'],
+    delimiter: ';',
+    reject: function ($number, $reason) use (&$issues) {
+        $issues[$number] = $reason;
+    },
+    rename: ['Item' => 'sku'],
+    only: ['sku', 'units'],
+    validate: fn($row) => preg_match('/^[0-9]+$/D', $row['units'])
+        ? null : 'Expected a nonnegative stock count',
+);
+$accepted = iterator_to_array($rows);
+fclose($input);
+```
+
+The accepted array contains record 2 with sku 001 and units 0. Record 3 appears in issues. Neither output includes the cost column.
+
+| Stage | What happens |
+|---|---|
+| Header | Trim and rename exact, case-sensitive names in a single pass. Unknown sources or collisions stop the import. |
+| Structure | Reject rows with the wrong width or blank required values. Required columns refer to the renamed headers. |
+| Validation | The optional callback receives the full renamed row and logical record number. Return null to accept or a nonempty reason to reject. Exceptions propagate. |
+| Projection | The only list controls which keys are yielded and in what order. An empty list keeps all columns. Projection can exclude fields from the output. Your validator still sees them. |
+
+Both validation and reading are lazy. Consume the generator before closing the stream. For large files, write rejections to a log instead of collecting them in an array. Avoid logging raw records when the input contains personal data.
+
+## Feed a report directly
+
+If you also install [Tabular Totals](https://packagist.org/packages/poyeshsoftware/tabular-totals), you can pass a fresh generator to its totals function. The two packages work independently.
+
+```php
+$rows = PoyeshSoftware\TabularImport\records($input, ['sku', 'units']);
+$summary = PoyeshSoftware\TabularTotals\totals($rows, ['sku'], 'units');
+```
+
+Here $input must be a newly opened comma-delimited stream. The summary stores one entry per SKU, even when the same SKU appears in thousands of records.

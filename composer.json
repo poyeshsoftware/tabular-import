@@ -1,6 +1,6 @@
 {
     "name": "poyeshsoftware/tabular-import",
-    "description": "Stream CSV and TSV records with required headers, blank cell checks and row-level diagnostics",
+    "description": "Stream CSV and TSV files in PHP. Rename headers, select output columns and route invalid rows to a callback with record numbers.",
     "type": "library",
     "license": "MIT",
     "require": {"php": ">=8.1"},

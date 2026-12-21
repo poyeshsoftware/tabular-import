@@ -16,3 +16,16 @@ foreach (['', 'id, id', 'id,', 'other', "id\na,b", "id\n ", "id,1"] as $s) {
     catch (UnexpectedValueException $e) {}
 }
 echo "All checks passed\n";
+$bad = [];
+$rows = iterator_to_array(records(
+    input("Item;private;units\n001;secret;0\n002;other;-1\n003;hello;"),
+    required: ['units'], delimiter: ';', reject: $collect, rename: ['Item'=>'sku'],
+    only: ['units','sku'],
+    validate: fn($r) => $r['private'] && ctype_digit($r['units']) ? null : 'bad units'
+));
+if ($rows !== [2=>['units'=>'0','sku'=>'001']] || $bad !== [3=>'bad units',4=>'Blank required value: units']) exit(5);
+foreach ([['rename'=>['a'=>'b']],['rename'=>['unknown'=>'x']],['only'=>['a','a']],['only'=>['x']],['validate'=>fn()=>false]] as $opt) {
+    try { iterator_to_array(records(input("a,b\nx,y"), ...$opt)); exit(6); }
+    catch (InvalidArgumentException|UnexpectedValueException $e) {}
+}
+echo "Projection and validation passed\n";

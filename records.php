@@ -15,9 +15,20 @@ use UnexpectedValueException;
  * @param resource $stream
  * @param list<string> $required Columns that must exist and have nonblank values.
  * @param null|callable(int,string):void $reject
+ * @param array<string,string> $rename Original header => new name.
+ * @param list<string> $only Project output to these names in order after validation.
+ * @param null|callable(array,int):?string $validate Return null or a rejection reason.
  * @return Generator<int,array<string,string>>
  */
-function records($stream, array $required = [], string $delimiter = ',', ?callable $reject = null): Generator
+function records(
+    $stream,
+    array $required = [],
+    string $delimiter = ',',
+    ?callable $reject = null,
+    array $rename = [],
+    array $only = [],
+    ?callable $validate = null
+): Generator
 {
     if (!is_resource($stream) || get_resource_type($stream) !== 'stream') {
         throw new InvalidArgumentException('Pass an open input stream');
@@ -40,6 +51,12 @@ function records($stream, array $required = [], string $delimiter = ',', ?callab
         throw new UnexpectedValueException('Missing header');
     }
     $names = array_map('trim', $names);
+    foreach ($rename as $from => $to) {
+        if (!in_array($from, $names, true) || !is_string($to) || trim($to) !== $to || $to === '') {
+            throw new InvalidArgumentException('Invalid rename or unknown source column');
+        }
+    }
+    $names = array_map(static fn($name) => $rename[$name] ?? $name, $names);
     if (in_array('', $names, true) || count(array_unique($names)) !== count($names)) {
         throw new UnexpectedValueException('Blank or duplicate column name');
     }
@@ -48,7 +65,10 @@ function records($stream, array $required = [], string $delimiter = ',', ?callab
             throw new UnexpectedValueException('Integer column names are not supported');
         }
     }
-    foreach ($required as $name) {
+    if (!array_is_list($only) || count(array_unique($only)) !== count($only)) {
+        throw new InvalidArgumentException('Expected a list of distinct output columns');
+    }
+    foreach (array_merge($required, $only) as $name) {
         if (!in_array($name, $names, true)) {
             throw new UnexpectedValueException("Missing column: $name");
         }
@@ -70,6 +90,12 @@ function records($stream, array $required = [], string $delimiter = ',', ?callab
                     break;
                 }
             }
+            if ($error === null && $validate !== null) {
+                $error = $validate($row, $number);
+                if ($error !== null && (!is_string($error) || trim($error) === '')) {
+                    throw new InvalidArgumentException('Validator must return null or a nonempty reason');
+                }
+            }
         }
         if ($error !== null) {
             if ($reject === null) {
@@ -78,7 +104,15 @@ function records($stream, array $required = [], string $delimiter = ',', ?callab
             $reject($number, $error);
             continue;
         }
-        yield $number => $row;
+        if ($only) {
+            $result = [];
+            foreach ($only as $column) {
+                $result[$column] = $row[$column];
+            }
+            yield $number => $result;
+        } else {
+            yield $number => $row;
+        }
     }
     if (!feof($stream)) {
         throw new RuntimeException('Input read failed');
